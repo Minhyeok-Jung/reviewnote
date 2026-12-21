@@ -72,6 +72,7 @@ jobs:
 
       - name: Remember current image (for rollback)
         run: |
+          $ErrorActionPreference = 'Continue'
           $prev = docker inspect -f '{{.Config.Image}}' $env:CONTAINER 2>$null
           if ($LASTEXITCODE -ne 0) { $prev = "" }
           Write-Host "previous image: $prev"
@@ -84,6 +85,7 @@ jobs:
 
       - name: Deploy, verify, roll back on failure
         run: |
+          $ErrorActionPreference = 'Continue'
           function Start-App($image) {
             docker rm -f $env:CONTAINER 2>$null | Out-Null
             # -e NAME (값 없이) : 러너 환경 변수의 값을 그대로 넘겨서 명령줄에 키가 보이지 않게 한다
