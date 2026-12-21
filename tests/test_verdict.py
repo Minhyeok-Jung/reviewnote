@@ -22,7 +22,7 @@ def test_between_thresholds_is_mixed():
 
 def test_counts_and_ratio_are_reported():
     v = movie_verdict([P, P, N])
-    assert v["total"] == 4 and v["positive"] == 2 and v["negative"] == 1
+    assert v["total"] == 3 and v["positive"] == 2 and v["negative"] == 1
     assert v["positive_ratio"] == 0.667
 
 
