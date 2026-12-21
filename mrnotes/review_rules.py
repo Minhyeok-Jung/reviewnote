@@ -1,5 +1,6 @@
 """리뷰와 영화 제목 검증 규칙."""
 import re
+import unicodedata
 
 MAX_REVIEW_CHARS = 500
 MAX_TITLE_CHARS = 100
@@ -13,19 +14,21 @@ class InvalidInput(ValueError):
 
 
 def _squash(text: str) -> str:
-    return _SPACES.sub(" ", text).strip()
+    return _SPACES.sub(" ", unicodedata.normalize("NFC", text)).strip()
 
 
 def normalize_title(title: str) -> str:
     title = _squash(title or "")
     if not title:
         raise InvalidInput("empty_title")
+    if len(title) > MAX_TITLE_CHARS:
+        raise InvalidInput("title_too_long")
     return title
 
 
 def check_review(text: str, existing: list[str]) -> str:
     """검증을 통과한 리뷰(앞뒤 공백 제거)를 돌려준다. 실패하면 InvalidInput."""
-    text = (text or "").strip()
+    text = unicodedata.normalize("NFC", text or "").strip()
     if not text:
         raise InvalidInput("empty")
     if len(text) > MAX_REVIEW_CHARS:
