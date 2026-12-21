@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>리뷰노트</title>
+<style>
+  :root { --pos: #1f8a5b; --neg: #c2413a; --ink: #1d2430; --muted: #667085; --line: #e4e7ec; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, "Malgun Gothic", sans-serif; color: var(--ink); background: #f7f8fa; }
+  header { padding: 20px 24px; background: #fff; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+  main { display: grid; grid-template-columns: 260px 1fr; gap: 20px; padding: 20px 24px; max-width: 1100px; margin: 0 auto; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  #movies { list-style: none; margin: 0; padding: 0; }
+  #movies li { padding: 10px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+  #movies li:hover, #movies li.on { background: #eef2ff; }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #f2f4f7; white-space: nowrap; }
+  .호평 { background: #e3f4ec; color: var(--pos); } .혹평 { background: #fbe9e7; color: var(--neg); } .호불호 { background: #fff4e0; color: #a15c00; }
+  input, textarea { width: 100%; padding: 10px; font: inherit; border: 1px solid #cfd4dc; border-radius: 8px; }
+  textarea { height: 80px; margin-top: 8px; }
+  button { margin-top: 8px; padding: 9px 16px; font: inherit; border: 0; border-radius: 8px; background: #3355dd; color: #fff; cursor: pointer; }
+  button.ghost { background: #eef2ff; color: #3355dd; }
+  .err { color: var(--neg); font-size: 14px; min-height: 20px; }
+  .review { padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; }
+  .review .lab { font-weight: 600; width: 44px; flex: none; }
+  .긍정 { color: var(--pos); } .부정 { color: var(--neg); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .cols h4 { margin: 0 0 6px; }
+  .cols li { margin-bottom: 8px; }
+  q { color: var(--muted); font-size: 13px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; } .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>리뷰노트</h1>
+  <p>영화별로 리뷰를 모으면 감성 분석 모델이 긍정·부정을 판단하고, LLM이 실제 리뷰를 근거로 장단점을 요약합니다. <span id="ver" class="muted"></span></p>
+</header>
+<main>
+  <section class="card">
+    <h3 style="margin-top:0">영화</h3>
+    <ul id="movies"></ul>
+    <p class="muted" id="nomovie">아직 영화가 없어요. 오른쪽에서 리뷰를 추가하세요.</p>
+  </section>
+  <section>
+    <div class="card">
+      <input id="title" placeholder="영화 제목 (예: 기생충)">
+      <textarea id="text" placeholder="리뷰를 입력하세요 (500자 이하)"></textarea>
+      <button id="add">리뷰 추가</button>
+      <div class="err" id="err"></div>
+    </div>
+    <div class="card" id="detail" hidden style="margin-top:16px">
+      <h2 id="dtitle" style="margin-top:0"></h2>
+      <p id="dverdict"></p>
+      <button class="ghost" id="sum">장단점 요약 (LLM)</button>
+      <div id="summary" style="margin-top:12px"></div>
+      <h4>리뷰</h4>
+      <div id="reviews"></div>
+    </div>
+  </section>
+</main>
+<script>
+const REASONS = { empty: "리뷰를 입력하세요.", too_long: "리뷰는 500자 이하로 입력하세요.", duplicate: "이미 같은 리뷰가 있어요.",
+  empty_title: "영화 제목을 입력하세요.", model_not_ready: "모델이 아직 준비되지 않았어요." };
+const FALLBACK = { no_key: "LLM 키가 없어", bad_reply: "LLM 응답이 형식에 맞지 않아", llm_error: "LLM 호출이 실패해" };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let current = null;
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const data = await r.json();
+  if (!r.ok) throw new Error(REASONS[data.detail] || data.detail || "오류가 났어요.");
+  return data;
+}
+const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+async function loadMovies() {
+  const list = await api("/api/movies");
+  $("nomovie").hidden = list.length > 0;
+  $("movies").innerHTML = list.map(m =>
+    `<li data-t="${esc(m.title)}" class="${m.title === current ? "on" : ""}"><span>${esc(m.title)}</span><span class="tag ${m.verdict}">${m.verdict} · ${m.total}</span></li>`).join("");
+  document.querySelectorAll("#movies li").forEach(li => li.onclick = () => openMovie(li.dataset.t));
+}
+
+async function openMovie(title) {
+  current = title;
+  const m = await api("/api/movie?title=" + encodeURIComponent(title));
+  $("detail").hidden = false;
+  $("dtitle").textContent = m.title;
+  const v = m.verdict;
+  $("dverdict").innerHTML = `<span class="tag ${v.verdict}">${v.verdict}</span> 리뷰 ${v.total}개 · 긍정 ${v.positive} · 부정 ${v.negative} · 긍정 비율 ${Math.round(v.positive_ratio * 100)}%`;
+  $("reviews").innerHTML = m.reviews.map(r =>
+    `<div class="review"><span class="lab ${r.label}">${r.label}</span><span>#${r.id} ${esc(r.text)} <span class="muted">(${Math.round(r.positive * 100)}%)</span></span></div>`).join("");
+  $("summary").innerHTML = "";
+  loadMovies();
+}
+
+function renderSide(items) {
+  if (!items.length) return "<p class='muted'>없음</p>";
+  return "<ul>" + items.map(i => `<li>${esc(i.point)}<br><q>${esc(i.quote)}</q> <span class="muted">#${i.review_id}</span></li>`).join("") + "</ul>";
+}
+
+$("sum").onclick = async () => {
+  $("summary").innerHTML = "<p class='muted'>요약 중…</p>";
+  try {
+    const s = await post("/api/summary", { title: current });
+    let note = s.source === "llm" ? "LLM 요약" : `${FALLBACK[s.fallback_reason] || ""} 규칙 기반 요약으로 대신했어요`;
+    if (s.discarded_total) note += ` · 근거가 맞지 않아 버린 항목 ${s.discarded_total}개`;
+    $("summary").innerHTML = `<p class="muted">${note}</p><div class="cols"><div><h4 class="긍정">장점</h4>${renderSide(s.pros)}</div><div><h4 class="부정">단점</h4>${renderSide(s.cons)}</div></div>`;
+  } catch (e) { $("summary").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+};
+
+$("add").onclick = async () => {
+  $("err").textContent = "";
+  try {
+    const r = await post("/api/reviews", { title: $("title").value, text: $("text").value });
+    $("text").value = "";
+    await openMovie(r.title);
+  } catch (e) { $("err").textContent = e.message; }
+};
+
+fetch("/health").then(r => r.json()).then(h => { $("ver").textContent = `v${h.version}`; });
+loadMovies();
+</script>
+</body>
+</html>
