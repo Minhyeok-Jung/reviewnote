@@ -1,0 +1,125 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/reviewnote
+
+jobs:
+  # 1) 테스트 게이트: 실패하면 build, deploy 는 실행되지 않는다. 테스트는 오프라인이라 API 키가 필요 없다.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Run tests (offline, no API key)
+        run: pytest -q
+
+  # 2) 이미지 빌드·업로드 (main push 일 때만)
+  build:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          build-args: |
+            APP_VERSION=${{ steps.ver.outputs.version }}
+            GIT_SHA=${{ github.sha }}
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+
+  # 3) 내 PC(Self-hosted Runner, Windows)에 배포 → /health 확인 → 실패하면 이전 이미지로 롤백
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: [self-hosted, Windows]
+    env:
+      CONTAINER: reviewnote
+      PORT: "8000"
+      NEW_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/reviewnote:${{ github.sha }}
+      # 키는 이 단계에서만 컨테이너 환경 변수로 넘긴다 (코드·이미지에는 없음)
+      FACTCHAT_API_KEY: ${{ secrets.FACTCHAT_API_KEY }}
+      FACTCHAT_BASE_URL: ${{ vars.FACTCHAT_BASE_URL }}
+      FACTCHAT_MODEL: ${{ vars.FACTCHAT_MODEL }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Remember current image (for rollback)
+        run: |
+          $prev = docker inspect -f '{{.Config.Image}}' $env:CONTAINER 2>$null
+          if ($LASTEXITCODE -ne 0) { $prev = "" }
+          Write-Host "previous image: $prev"
+          "PREV_IMAGE=$prev" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Pull new image
+        run: |
+          docker pull $env:NEW_IMAGE
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Deploy, verify, roll back on failure
+        run: |
+          function Start-App($image) {
+            docker rm -f $env:CONTAINER 2>$null | Out-Null
+            # -e NAME (값 없이) : 러너 환경 변수의 값을 그대로 넘겨서 명령줄에 키가 보이지 않게 한다
+            docker run -d --name $env:CONTAINER --restart unless-stopped `
+              -p "$($env:PORT):8000" -v reviewnote-data:/data `
+              -e FACTCHAT_API_KEY -e FACTCHAT_BASE_URL -e FACTCHAT_MODEL $image | Out-Null
+          }
+          function Wait-Healthy($commit) {
+            for ($i = 1; $i -le 30; $i++) {
+              try {
+                $h = Invoke-RestMethod -Uri "http://127.0.0.1:$env:PORT/health" -TimeoutSec 3
+                if ($h.status -eq "ok" -and ($commit -eq "" -or $h.commit -eq $commit)) { return $h }
+              } catch { }
+              Start-Sleep -Seconds 2
+            }
+            return $null
+          }
+
+          Start-App $env:NEW_IMAGE
+          $h = Wait-Healthy "${{ github.sha }}"
+          if ($h) {
+            Write-Host "Deployed v$($h.version) commit $($h.commit) (llm_configured=$($h.llm_configured))"
+            "### Deployed reviewnote v$($h.version)`n- commit: $($h.commit)`n- db: $($h.db), model: $($h.model), llm: $($h.llm_configured)`n- http://127.0.0.1:$env:PORT/" |
+              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            exit 0
+          }
+
+          docker logs --tail 50 $env:CONTAINER
+          if ($env:PREV_IMAGE) {
+            Write-Host "Health check failed. Rolling back to $env:PREV_IMAGE"
+            Start-App $env:PREV_IMAGE
+            if (Wait-Healthy "") { "### Rolled back to $env:PREV_IMAGE" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+          }
+          Write-Error "New version did not become healthy"
+          exit 1
+
+      - name: Clean up dangling images
+        if: always()
+        run: docker image prune -f
