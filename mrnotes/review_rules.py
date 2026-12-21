@@ -2,6 +2,7 @@
 import re
 
 MAX_REVIEW_CHARS = 500
+MAX_TITLE_CHARS = 100
 _SPACES = re.compile(r"\s+")
 
 

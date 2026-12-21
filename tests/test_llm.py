@@ -87,3 +87,15 @@ def test_prompt_contains_review_ids_but_not_the_key():
     sent = json.dumps(t.calls[0], ensure_ascii=False)
     assert '"id": 1' in sent or "[1]" in sent
     assert "secret-key-123" not in sent
+
+
+def test_unhashable_review_id_from_llm_does_not_crash():
+    reply = json.dumps({"pros": [{"point": "x", "review_id": [1], "quote": "최고"}], "cons": []})
+    s = LLMClient("key", FakeTransport(reply)).summarize("영화", REVIEWS)
+    assert s["source"] == "llm" and s["discarded"] == {"invalid_item": 1}
+
+
+def test_no_reviews_falls_back_without_calling():
+    t = FakeTransport(GOOD)
+    s = LLMClient("key", t).summarize("영화", [])
+    assert s["source"] == "fallback" and t.calls == []
