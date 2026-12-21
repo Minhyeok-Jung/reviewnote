@@ -77,6 +77,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { $prev = "" }
           Write-Host "previous image: $prev"
           "PREV_IMAGE=$prev" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          exit 0
 
       - name: Pull new image
         run: |
