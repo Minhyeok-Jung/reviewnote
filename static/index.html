@@ -64,7 +64,7 @@
 </main>
 <script>
 const REASONS = { empty: "리뷰를 입력하세요.", too_long: "리뷰는 500자 이하로 입력하세요.", duplicate: "이미 같은 리뷰가 있어요.",
-  empty_title: "영화 제목을 입력하세요.", model_not_ready: "모델이 아직 준비되지 않았어요." };
+  empty_title: "영화 제목을 입력하세요.", title_too_long: "영화 제목은 100자 이하로 입력하세요.", model_not_ready: "모델이 아직 준비되지 않았어요." };
 const FALLBACK = { no_key: "LLM 키가 없어", bad_reply: "LLM 응답이 형식에 맞지 않아", llm_error: "LLM 호출이 실패해" };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));

@@ -51,6 +51,8 @@ class LLMClient:
     def summarize(self, title: str, reviews: list[dict]) -> dict:
         if not self.configured:
             return self._fallback(reviews, "no_key")
+        if not reviews:
+            return self._fallback(reviews, "no_reviews")
         messages = build_messages(title, reviews)
         for attempt in range(2):
             self.stats["calls"] += 1

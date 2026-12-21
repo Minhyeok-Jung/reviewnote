@@ -15,7 +15,7 @@ LLM이 없거나 엉뚱한 답을 줘도 규칙 기반 요약으로 계속 동�
 
 ## 빠른 실행 (Docker)
 ```powershell
-docker run -d -p 8000:8000 -v reviewnote-data:/data <DockerHub ID>/reviewnote:latest
+docker run -d -p 127.0.0.1:8000:8000 -v reviewnote-data:/data <DockerHub ID>/reviewnote:latest
 ```
 http://127.0.0.1:8000 접속. LLM을 쓰려면 `-e FACTCHAT_API_KEY=... -e FACTCHAT_BASE_URL=... -e FACTCHAT_MODEL=...` 추가.
 

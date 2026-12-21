@@ -10,11 +10,20 @@ class MalformedSummary(ValueError):
     """요약 전체 형식이 틀림 (pros/cons 목록이 없음 등)."""
 
 
+def _key(entry) -> tuple:
+    return entry["review_id"], str(entry["quote"]).strip(), str(entry["point"]).strip()
+
+
 def _check_item(entry, side: str, by_id: dict):
     """문제가 없으면 None, 있으면 버리는 이유를 돌려준다."""
     if not isinstance(entry, dict) or not str(entry.get("point", "")).strip():
         return "invalid_item"
-    review = by_id.get(entry.get("review_id"))
+    rid = entry.get("review_id")
+    if rid is None:
+        return "no_evidence"
+    if type(rid) is not int:  # bool·float·list 등은 근거 id로 인정하지 않는다
+        return "invalid_item"
+    review = by_id.get(rid)
     if review is None:
         return "no_evidence"
     quote = str(entry.get("quote", "")).strip()
@@ -32,14 +41,17 @@ def validate_summary(raw, reviews: list[dict]) -> dict:
     discarded = Counter()
     result = {"source": "llm"}
     for side in SIDE_LABEL:
-        kept = []
+        kept, seen = [], set()
         for entry in raw[side]:
             reason = _check_item(entry, side, by_id)
-            if reason is None and len(kept) >= MAX_ITEMS:
+            if reason is None and _key(entry) in seen:
+                reason = "duplicate"
+            elif reason is None and len(kept) >= MAX_ITEMS:
                 reason = "too_many"
             if reason:
                 discarded[reason] += 1
                 continue
+            seen.add(_key(entry))
             kept.append({"point": str(entry["point"]).strip(),
                          "review_id": entry["review_id"],
                          "quote": str(entry["quote"]).strip()})

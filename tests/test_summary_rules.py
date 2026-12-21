@@ -66,3 +66,16 @@ def test_fallback_uses_most_confident_reviews():
 def test_fallback_with_no_reviews_is_empty():
     s = fallback_summary([])
     assert s["pros"] == [] and s["cons"] == []
+
+
+# --- 서브에이전트 리뷰에서 나온 결함 ---
+
+def test_non_int_review_id_is_invalid_not_crash():
+    for bad in ([1], {"a": 1}, True, 1.0, "1"):
+        s = validate_summary({"pros": [item(bad, "연기가 정말 최고")], "cons": []}, REVIEWS)
+        assert s["pros"] == [] and s["discarded"] == {"invalid_item": 1}, bad
+
+
+def test_repeated_item_is_discarded_as_duplicate():
+    s = validate_summary({"pros": [item(1, "연기가 정말 최고")] * 3, "cons": []}, REVIEWS)
+    assert len(s["pros"]) == 1 and s["discarded"] == {"duplicate": 2}
